@@ -1,10 +1,12 @@
+/**
+ * Centralized Axios API client and typed service helpers for JokeBox.
+ * Handles JWT bearer attachment, consistent error normalization, payload mapping,
+ * and automatic session cleanup when a protected endpoint returns 401.
+ */
 import axios from "axios";
-import socket from "../socket";
 
-// ================= BASE URL =================
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
-// ================= AXIOS   =================
 const api = axios.create({
   baseURL: API_URL,
   headers: {
@@ -12,8 +14,12 @@ const api = axios.create({
   },
 });
 
-// ================= REQUEST INTERCEPTOR =================
-// Automatically attach token to every request if it exists
+// Optional callback registered by AuthContext to keep React state synced on 401
+let onUnauthorized = null;
+export const registerUnauthorizedHandler = (handler) => {
+  onUnauthorized = handler;
+};
+
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem("token");
@@ -25,54 +31,69 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// ================= RESPONSE INTERCEPTOR =================
-// Auto logout on 401/403, but ignore login/register failures
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     const isAuthRoute = error.config?.url?.includes("/api/auth");
 
-    if (
-      error.response &&
-      (error.response.status === 401 || error.response.status === 403) &&
-      !isAuthRoute //  Prevents an infinite loop if the user enters a wrong password
-    ) {
-      logoutUser(); 
+    if (error.response?.status === 401 && !isAuthRoute) {
+      clearStoredSession();
+      onUnauthorized?.();
     }
 
-    // Better fallback for Network Errors (when the server is totally unreachable)
-    const errorMessage =
+    const message =
       error.response?.data?.message || error.message || "An unexpected error occurred";
-
-    return Promise.reject(new Error(errorMessage));
+    return Promise.reject(new Error(message));
   }
 );
 
+export const clearStoredSession = () => {
+  localStorage.removeItem("token");
+  localStorage.removeItem("username");
+  localStorage.removeItem("name");
+  localStorage.removeItem("role");
+  localStorage.removeItem("userId");
+};
 
-// NORMALIZATION CODE
 export const normalizeJoke = (j) => ({
-  id: j.id,
-  content: j.content,
+  id: Number(j.id),
+  content: j.content ?? "",
   likes: Number(j.likes) || 0,
   comments_count: Number.isFinite(Number(j.comments_count))
     ? Number(j.comments_count)
     : 0,
+  author_id: j.author_id !== undefined ? Number(j.author_id) : null,
   author_name: j.author_name ?? "Anonymous",
-  author_email: j.author_email ?? "",
   created_at: j.created_at ?? new Date().toISOString(),
+  ...(typeof j.liked === "boolean" ? { liked: j.liked } : {}),
 });
 
+export const normalizeComment = (c) => ({
+  id: Number(c.id),
+  joke_id: c.joke_id !== undefined ? Number(c.joke_id) : undefined,
+  user_id: c.user_id !== undefined ? Number(c.user_id) : undefined,
+  comment: c.comment ?? "",
+  username: c.username ?? "Anonymous",
+  created_at: c.created_at ?? new Date().toISOString(),
+});
 
-// ================= AUTH SERVICES =================
+// ================= PRESENCE =================
+
+export const getOnlineUsers = async () => {
+  const { data } = await api.get("/api/online-users");
+  return Number(data.count) || 0;
+};
+
+// ================= AUTH =================
 
 export const loginUser = async (email, password) => {
   const { data } = await api.post("/api/auth/login", { email, password });
 
   localStorage.setItem("token", data.token);
   localStorage.setItem("username", data.email);
-  localStorage.setItem("name", data.name);   
+  localStorage.setItem("name", data.name);
   localStorage.setItem("role", data.role);
-  localStorage.setItem("userId", data.id);
+  localStorage.setItem("userId", String(data.id));
 
   return data;
 };
@@ -81,41 +102,34 @@ export const registerUser = async (userData) => {
   const { data } = await api.post("/api/auth/register", userData);
   return data;
 };
- 
 
-export const logoutUser = () => {
-  socket.disconnect();
-
-  localStorage.removeItem("token");
-  localStorage.removeItem("username");
-  localStorage.removeItem("role");
-  localStorage.removeItem("userId");
-  
+export const getCurrentUser = async () => {
+  const { data } = await api.get("/api/auth/me");
+  return data.user;
 };
 
-
-export const deleteJoke = async (id) => {
-  const { data } = await api.delete(`/api/jokes/${id}`);
-  return normalizeJoke(data);
-};
-
-// ================= JOKE SERVICES =================
+// ================= JOKES =================
 
 export const getAllJokes = async (cursor = null, limit = 10) => {
-  let url = `/api/jokes?limit=${limit}`;
-
-  if (cursor && cursor.created_at && cursor.id) {
-    url += `&cursorCreatedAt=${cursor.created_at}&cursorId=${cursor.id}`;
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor?.created_at && cursor?.id) {
+    params.set("cursorCreatedAt", cursor.created_at);
+    params.set("cursorId", String(cursor.id));
   }
 
-  const { data } = await api.get(url);
+  const { data } = await api.get(`/api/jokes?${params.toString()}`);
 
   return {
-    ...data,
-    jokes: data.jokes.map(normalizeJoke),
+    jokes: Array.isArray(data.jokes) ? data.jokes.map(normalizeJoke) : [],
+    hasMore: Boolean(data.hasMore),
+    nextCursor: data.nextCursor ?? null,
   };
 };
 
+export const getTrendingJokes = async () => {
+  const { data } = await api.get("/api/jokes/trending");
+  return Array.isArray(data) ? data.map(normalizeJoke) : [];
+};
 
 export const getRandomJoke = async () => {
   const { data } = await api.get("/api/jokes/random");
@@ -132,65 +146,43 @@ export const addJoke = async (content) => {
   return normalizeJoke(data);
 };
 
-// ================= UPDATE JOKE =================
-
 export const updateJoke = async (id, content) => {
-  console.log("Updating joke:", id, content);
   const { data } = await api.put(`/api/jokes/${id}`, { content });
   return normalizeJoke(data);
 };
 
-// ================= LIKE JOKE =================
-// backend me abhi nhi dala hai like ka
+export const deleteJoke = async (id) => {
+  const { data } = await api.delete(`/api/jokes/${id}`);
+  return data;
+};
+
 export const likeJoke = async (id) => {
   const { data } = await api.post(`/api/jokes/${id}/like`);
   return normalizeJoke(data);
 };
 
+// ================= COMMENTS =================
 
 export const getCommentsByJoke = async (jokeId) => {
   const { data } = await api.get(`/api/jokes/${jokeId}/comments`);
-
-  return data.map((c) => ({
-    id: c.id,
-    comment: c.comment,
-    username: c.username ?? "Anonymous",
-    created_at: c.created_at,
-  }));
+  return Array.isArray(data) ? data.map(normalizeComment) : [];
 };
 
 export const addComment = async (jokeId, comment) => {
-  const { data } = await api.post(`/api/jokes/${jokeId}/comments`, {
-    comment,
-  });
-
-  return {
-    id: data.id,
-    comment: data.comment,
-    username: data.username ?? "Anonymous",
-    created_at: data.created_at,
-  };
+  const { data } = await api.post(`/api/jokes/${jokeId}/comments`, { comment });
+  return normalizeComment(data);
 };
-
-export const getTrendingJokes = async () => {
-  const { data } = await api.get("/api/jokes/trending");
-
-  return Array.isArray(data)
-    ? data.map(normalizeJoke)
-    : [];
-};
-
 
 // ================= NOTIFICATIONS =================
 
 export const getNotifications = async () => {
   const { data } = await api.get("/api/notifications");
-  return data;
+  return Array.isArray(data) ? data : [];
 };
 
 export const getNotificationCount = async () => {
   const { data } = await api.get("/api/notifications/count");
-  return data.count;
+  return Number(data.count) || 0;
 };
 
 export const markNotificationRead = async (id) => {
@@ -204,6 +196,5 @@ export const markAllNotificationsRead = async () => {
 export const deleteNotification = async (id) => {
   await api.delete(`/api/notifications/${id}`);
 };
-
 
 export default api;

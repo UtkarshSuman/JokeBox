@@ -1,10 +1,14 @@
+/**
+ * Route guard components for protecting authenticated and admin-only pages.
+ * Redirects unauthorized visitors cleanly using React Router's `<Navigate />`.
+ */
 import { Navigate } from "react-router-dom";
-
+import { useAuth } from "../context/AuthContext";
 
 export default function ProtectedRoute({ children }) {
-  const token = localStorage.getItem("token");
+  const { isAuthenticated } = useAuth();
 
-  if (!token || token === "undefined" || token === "null") {
+  if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
 
@@ -12,11 +16,10 @@ export default function ProtectedRoute({ children }) {
 }
 
 export function AdminRoute({ children }) {
-  const token = localStorage.getItem("token");
-  const role = localStorage.getItem("role");
+  const { isAuthenticated, isAdmin } = useAuth();
 
-  if (!token || role !== "admin") {
-    return <Navigate to="/" />;
+  if (!isAuthenticated || !isAdmin) {
+    return <Navigate to="/" replace />;
   }
 
   return children;

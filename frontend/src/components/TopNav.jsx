@@ -1,159 +1,234 @@
-import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
-import { logoutUser } from "../services/api";
-import "./CommentSection.css";
+/**
+ * Sticky top navigation bar displaying the JokeBox brand, live online visitor count,
+ * real-time notification dropdown (authenticated users only), and auth controls.
+ */
+import { useEffect, useState, useRef } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import socket from "../socket";
+import { useAuth } from "../context/AuthContext";
 import {
+  getOnlineUsers,
   getNotifications,
   getNotificationCount,
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification,
 } from "../services/api";
+import "./CommentSection.css";
 
-export default function TopNav({ isLoggedIn }) {
+export default function TopNav() {
   const navigate = useNavigate();
+  const { user, isAuthenticated, logout } = useAuth();
   const [onlineUsers, setOnlineUsers] = useState(0);
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const dropdownRef = useRef(null);
 
-  // socket listning not connecting or disconnecting
+  // Live online visitors count (initial REST fetch + Socket.IO stream)
   useEffect(() => {
-    const handleOnlineUsers = (count) => {
-      setOnlineUsers(count);
-    };
+    let active = true;
 
+    getOnlineUsers()
+      .then((count) => {
+        if (active) setOnlineUsers(count);
+      })
+      .catch(() => {});
+
+    const handleOnlineUsers = (count) => setOnlineUsers(Number(count) || 0);
     socket.on("onlineUsers", handleOnlineUsers);
 
     return () => {
+      active = false;
       socket.off("onlineUsers", handleOnlineUsers);
     };
   }, []);
 
-  // Logout
+  // Load notifications only for authenticated users
+  useEffect(() => {
+    if (!isAuthenticated) {
+      return undefined;
+    }
+
+    let active = true;
+
+    const loadNotifications = async () => {
+      try {
+        const [items, count] = await Promise.all([
+          getNotifications(),
+          getNotificationCount(),
+        ]);
+        if (active) {
+          setNotifications(items);
+          setUnreadCount(count);
+        }
+      } catch {
+        // Silent failure: 401 is handled globally by AuthContext interceptor
+      }
+    };
+
+    loadNotifications();
+
+    const handleNewNotification = (item) => {
+      setNotifications((prev) => {
+        if (item.id && prev.some((n) => n.id === item.id)) return prev;
+        return [item, ...prev];
+      });
+    };
+
+    const handleNotificationCount = (data) => {
+      setUnreadCount(Number(data.count) || 0);
+    };
+
+    socket.on("notification", handleNewNotification);
+    socket.on("notificationCount", handleNotificationCount);
+
+    return () => {
+      active = false;
+      socket.off("notification", handleNewNotification);
+      socket.off("notificationCount", handleNotificationCount);
+    };
+  }, [isAuthenticated, user?.id]);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
   const handleLogout = () => {
-    const userId = localStorage.getItem("userId");
-
-    socket.disconnect();
-
-    logoutUser();
+    setNotifications([]);
+    setUnreadCount(0);
+    setOpen(false);
+    logout();
     navigate("/login", { replace: true });
   };
 
   const handleBellClick = async () => {
-    setOpen(!open);
+    const nextOpen = !open;
+    setOpen(nextOpen);
 
-    if (!open && unreadCount > 0) {
-      await markAllNotificationsRead();
-      setUnreadCount(0);
+    if (nextOpen && unreadCount > 0) {
+      try {
+        await markAllNotificationsRead();
+        setUnreadCount(0);
+        setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      } catch {
+        // Non-critical UI action
+      }
     }
   };
 
-  // initial fetch
-  useEffect(() => {
-    const init = async () => {
-      const data = await getNotifications();
-      const count = await getNotificationCount();
-
-      setNotifications(data);
-      setUnreadCount(count);
-    };
-
-    init();
-  }, []);
-
-  useEffect(() => {
-    socket.off("notification"); // prevent duplicate listeners
-    socket.on("notification", (data) => {
-      setNotifications((prev) => [data, ...prev]);
-    });
-
-    socket.on("notificationCount", (data) => {
-      setUnreadCount(data.count);
-    });
-
-    return () => {
-      socket.off("notification");
-      socket.off("notificationCount");
-    };
-  }, []);
-
-  const handleNotificationClick = async (n) => {
-    if (!n.is_read) {
-      await markNotificationRead(n.id);
-
-      setNotifications((prev) =>
-        prev.map((item) =>
-          item.id === n.id ? { ...item, is_read: true } : item,
-        ),
-      );
-
-      setUnreadCount((prev) => Math.max(prev - 1, 0));
+  const handleNotificationClick = async (notification) => {
+    if (!notification.is_read && notification.id) {
+      try {
+        await markNotificationRead(notification.id);
+        setNotifications((prev) =>
+          prev.map((item) =>
+            item.id === notification.id ? { ...item, is_read: true } : item
+          )
+        );
+        setUnreadCount((prev) => Math.max(prev - 1, 0));
+      } catch {
+        // Non-critical UI action
+      }
     }
 
-    navigate(`/joke/${n.joke_id}`);
+    setOpen(false);
+    if (notification.joke_id) {
+      navigate(`/joke/${notification.joke_id}`);
+    }
   };
 
-  const handleDelete = async (id) => {
-    await deleteNotification(id);
-
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  const handleDelete = async (event, id) => {
+    event.stopPropagation();
+    try {
+      await deleteNotification(id);
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+    } catch {
+      // Non-critical UI action
+    }
   };
 
   return (
     <nav className="top-nav">
-      <div className="brand">
+      <Link to="/" className="brand" style={{ textDecoration: "none" }}>
         <span className="brand-dot" />
         JokeBox
-      </div>
+      </Link>
 
-      {/* RIGHT SIDE */}
       <div className="nav-right">
-        <div className="online-badge">{onlineUsers} Online</div>
+        <div className="online-badge" title="Active visitors right now">
+          ● {onlineUsers} Online
+        </div>
 
         <div className="auth-group">
-          <button
-            className="btn-auth btn-login"
-            onClick={() => navigate("/login")}
-          >
-            Login
-          </button>
+          {isAuthenticated ? (
+            <>
+              <Link to="/dashboard" className="user-pill" title="View profile">
+                {user?.name}
+                {user?.role === "admin" && <span className="admin-tag">Admin</span>}
+              </Link>
 
-          <button className="btn-auth btn-logout" onClick={handleLogout}>
-            Logout
-          </button>
+              <div className="notification-wrapper" ref={dropdownRef}>
+                <button
+                  type="button"
+                  className="bell-btn"
+                  onClick={handleBellClick}
+                  aria-label="Notifications"
+                >
+                  🔔
+                  {unreadCount > 0 && <span className="badge">{unreadCount}</span>}
+                </button>
 
-          <div className="notification-wrapper">
-            <div className="bell" onClick={handleBellClick}>
-              🔔
-              {unreadCount > 0 && <span className="badge">{unreadCount}</span>}
-            </div>
-
-            {open && (
-              <div className="notification-dropdown">
-                {notifications.length === 0 ? (
-                  <p>No notifications</p>
-                ) : (
-                  notifications.map((n) => (
-                    <div key={n.id} className="notification-item">
-                      <div
-                        onClick={() => handleNotificationClick(n)}
-                        style={{
-                          cursor: "pointer",
-                          opacity: n.is_read ? 0.6 : 1,
-                        }}
-                      >
-                        {n.message}
-                      </div>
-
-                      <button onClick={() => handleDelete(n.id)}>❌</button>
-                    </div>
-                  ))
+                {open && (
+                  <div className="notification-dropdown">
+                    <div className="notification-header">Notifications</div>
+                    {notifications.length === 0 ? (
+                      <p className="notification-empty">You&apos;re all caught up!</p>
+                    ) : (
+                      notifications.map((n, idx) => (
+                        <div
+                          key={n.id ?? idx}
+                          className={`notification-item ${n.is_read ? "is-read" : ""}`}
+                          onClick={() => handleNotificationClick(n)}
+                        >
+                          <span className="notification-msg">{n.message}</span>
+                          {n.id && (
+                            <button
+                              type="button"
+                              className="notification-delete"
+                              onClick={(e) => handleDelete(e, n.id)}
+                              aria-label="Delete notification"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
+
+              <button type="button" className="btn-auth btn-logout" onClick={handleLogout}>
+                Logout
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn-auth btn-logout"
+              onClick={() => navigate("/login")}
+            >
+              Login
+            </button>
+          )}
         </div>
       </div>
     </nav>

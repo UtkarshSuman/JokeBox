@@ -1,68 +1,75 @@
+/**
+ * Top-level application component configuring routing, AuthProvider,
+ * and the Socket.IO connection lifecycle (visitor presence + user notifications).
+ */
 import { useEffect } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import socket from "./socket";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import "./index.css";
+import { AuthProvider, useAuth } from "./context/AuthContext";
 import Home from "./pages/home";
-import Login from "./pages/AuthModal";
+import AuthModal from "./pages/AuthModal";
+import JokeDetail from "./pages/JokeDetail";
 import Dashboard from "./pages/Dashboard";
 import ProtectedRoute from "./components/ProtectedRoute";
-import AuthModal from "./pages/AuthModal";
 
-function App() {
+function SocketLifecycle() {
+  const { user } = useAuth();
 
   useEffect(() => {
-  const userId = localStorage.getItem("userId");
-  if (!userId) return;
+    let visitorId = localStorage.getItem("visitorId");
+    if (!visitorId) {
+      visitorId = crypto.randomUUID();
+      localStorage.setItem("visitorId", visitorId);
+    }
 
-  if (!socket.connected) {
-    socket.connect();
-  }
+    const handleConnect = () => {
+      socket.emit("registerVisitor", visitorId);
+      if (user?.id) {
+        socket.emit("initUser", user.id);
+      }
+    };
 
-  const handleConnect = () => {
-    socket.emit("initUser", userId);
-  };
+    socket.on("connect", handleConnect);
 
-  socket.on("connect", handleConnect);
+    if (!socket.connected) {
+      socket.connect();
+    } else {
+      handleConnect();
+    }
 
-  if (socket.connected) {
-    socket.emit("initUser", userId);
-  }
+    return () => {
+      socket.off("connect", handleConnect);
+    };
+  }, [user?.id]);
 
-  return () => socket.off("connect", handleConnect);
-}, []);
-
-  return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route
-          path="/login"
-          element={<AuthModal onClose={() => navigate("/", { replace: true })} />}
-        />
-
-        <Route
-          path="/dashboard"
-          element={
-            <ProtectedRoute>
-              <Dashboard />
-            </ProtectedRoute>
-          }
-        />
-        
-        
-        {/* <Route
-          path="/admin-dashboard"
-          element={
-            <AdminRoute>
-              <AdminDashboard />
-            </AdminRoute>
-          }
-        /> */}
-
-        
-      </Routes>
-    </BrowserRouter>
-  );
+  return null;
 }
 
-export default App;
+function LoginRoute() {
+  const navigate = useNavigate();
+  return <AuthModal onClose={() => navigate("/", { replace: true })} />;
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <SocketLifecycle />
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/login" element={<LoginRoute />} />
+          <Route path="/joke/:id" element={<JokeDetail />} />
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

@@ -1,133 +1,160 @@
-import React, { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import "./CommentSection.css";
-import { getCommentsByJoke, addComment } from "../services/api.js"
+/**
+ * Real-time comment thread component for a single joke.
+ * Loads and caches comments, subscribes to the joke's Socket.IO room,
+ * deduplicates optimistic and socket-delivered comments, and shows inline feedback.
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { getCommentsByJoke, addComment } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import socket from "../socket";
+import "./CommentSection.css";
 
-export default function CommentSection({ jokeId, token, cachedComments, setCommentsMap }) {
-  const [comments, setComments] = useState([]);
-  const [comment, setComment] = useState("");
-  const [loading, setLoading] = useState(false);
+export default function CommentSection({ jokeId, cachedComments, setCommentsMap }) {
+  const { isAuthenticated } = useAuth();
+  const [comments, setComments] = useState(cachedComments || []);
+  const [commentText, setCommentText] = useState("");
+  const [loading, setLoading] = useState(!cachedComments);
   const [posting, setPosting] = useState(false);
+  const [error, setError] = useState("");
+  const listRef = useRef(null);
 
+  // Auto-scroll to newest comment
+  useEffect(() => {
+    if (listRef.current) {
+      listRef.current.scrollTop = listRef.current.scrollHeight;
+    }
+  }, [comments.length]);
+
+  const appendUniqueComment = useCallback(
+    (incoming) => {
+      setComments((prev) => {
+        if (prev.some((c) => Number(c.id) === Number(incoming.id))) {
+          return prev;
+        }
+        return [...prev, incoming];
+      });
+
+      setCommentsMap((prev) => {
+        const existing = prev[jokeId] || [];
+        if (existing.some((c) => Number(c.id) === Number(incoming.id))) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [jokeId]: [...existing, incoming],
+        };
+      });
+    },
+    [jokeId, setCommentsMap]
+  );
+
+  const hasCachedRef = useRef(Boolean(cachedComments));
+  useEffect(() => {
+    hasCachedRef.current = Boolean(cachedComments);
+  }, [cachedComments]);
 
   useEffect(() => {
-  const box = document.querySelector(".comment-list");
-  if (box) box.scrollTop = box.scrollHeight;
-  }, [comments]);
+    let active = true;
 
+    const loadComments = async () => {
+      try {
+        setLoading(true);
+        const data = await getCommentsByJoke(jokeId);
+        if (!active) return;
 
-  // loads comments with caching
-  const handleLoadComments = async () => {
+        setComments(data);
+        setCommentsMap((prev) => ({
+          ...prev,
+          [jokeId]: data,
+        }));
+      } catch (err) {
+        if (active) setError(err.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    if (!hasCachedRef.current) {
+      loadComments();
+    }
+
+    socket.emit("joinJokeRoom", Number(jokeId));
+
+    const handleNewComment = (data) => {
+      if (Number(data.jokeId) === Number(jokeId) && data.comment) {
+        appendUniqueComment(data.comment);
+      }
+    };
+
+    socket.on("newComment", handleNewComment);
+
+    return () => {
+      active = false;
+      socket.off("newComment", handleNewComment);
+    };
+  }, [jokeId, appendUniqueComment, setCommentsMap]);
+
+  const handleSubmit = async () => {
+    const trimmed = commentText.trim();
+    if (!trimmed) return;
+
+    setError("");
+    setPosting(true);
+
     try {
-      setLoading(true);
-      const data = await getCommentsByJoke(jokeId);
-      
-      const safeData = Array.isArray(data) ? data : [];
-
-      setComments(safeData);
-
-      // Save to cache
-      setCommentsMap(prev => ({
-        ...prev,
-        [jokeId]: safeData
-      }));
-
+      const saved = await addComment(jokeId, trimmed);
+      appendUniqueComment(saved);
+      setCommentText("");
     } catch (err) {
-      console.error("Loading comments error",err);
-      setComments([]);
+      setError(err.message);
     } finally {
-      setLoading(false);
+      setPosting(false);
     }
   };
 
-  const navigate = useNavigate();
-
-  const handleSubmitComment = async () => {
-  if (!comment.trim()) return;
-
-  try {
-    setPosting(true);
-    
-     const newComment = await addComment(jokeId, comment);
-
-     //fallback UI update (only if socket slow)
-    setComments(prev => [...prev, newComment]);
-
-    setComment("");
-  } catch (err) {
-    console.error("Add comment error:",err);
-  } finally {
-    setPosting(false);
-  }
-};
-
-  useEffect(() => {
-  if (cachedComments) {
-    setComments(cachedComments); //to instantly load comments
-  } else {
-    handleLoadComments();
-  }
-
-  socket.emit("joinJokeRoom", jokeId);
-
-  // Listen for new comments (NO DUPLICATES)
-    const handleNewComment = (data) => {
-      if (data.jokeId === jokeId) {
-        setComments(prev => {
-          const exists = prev.some(c => c.id === data.comment.id);
-          if (exists) return prev;
-          return [...prev, data.comment];
-        });
-
-        // update cache also
-        setCommentsMap(prev => ({
-          ...prev,
-          [jokeId]: [...(prev[jokeId] || []), data.comment]
-        }));
-      }
-    };
-    
-    socket.off("newComment");   //prevent duplicates
-    socket.on("newComment",handleNewComment);
-
-  return () => socket.off("newComment",handleNewComment);
-}, [jokeId,setCommentsMap]);
-
   return (
-     <div className="comment-box">
-    <h4 className="comment-title">Comments</h4>
+    <div className="comment-box">
+      <h4 className="comment-title">Comments ({comments.length})</h4>
 
-    <div className="comment-list">
-      {loading ? (
-        <p className="loading">Loading...</p>
-      ) : comments.length === 0 ? (
-        <p className="empty">No comments yet!!</p>
-      ) : (
-        comments.map((c) => (
-          <div key={c.id} className="comment-item">
-            <div className="comment-user">{c.username}</div>
-            <div className="comment-text">{c.comment}</div>
-          </div>
-        ))
-      )}
-    </div>
-
-      <div className="comment-input-box">
-        <input
-          type="text"
-          placeholder="Write a comment..."
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          onKeyDown={(e) => {
-          if (e.key === "Enter") handleSubmitComment(); //for nice UX
-        }}
-        />
-
-        <button onClick={handleSubmitComment} disabled={posting}>
-          Post
-        </button>
+      <div className="comment-list" ref={listRef}>
+        {loading ? (
+          <p className="loading">Loading comments...</p>
+        ) : comments.length === 0 ? (
+          <p className="empty">No comments yet — be the first!</p>
+        ) : (
+          comments.map((c) => (
+            <div key={c.id} className="comment-item">
+              <div className="comment-user">{c.username}</div>
+              <div className="comment-text">{c.comment}</div>
+            </div>
+          ))
+        )}
       </div>
+
+      {error && <p className="comment-error">{error}</p>}
+
+      {isAuthenticated ? (
+        <div className="comment-input-box">
+          <input
+            type="text"
+            placeholder="Write a comment..."
+            value={commentText}
+            onChange={(e) => setCommentText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") handleSubmit();
+            }}
+            maxLength={500}
+          />
+          <button type="button" onClick={handleSubmit} disabled={posting || !commentText.trim()}>
+            {posting ? "..." : "Post"}
+          </button>
+        </div>
+      ) : (
+        <p className="comment-login-hint">
+          <Link to="/login">Sign in</Link> to leave a comment.
+        </p>
+      )}
     </div>
   );
 }

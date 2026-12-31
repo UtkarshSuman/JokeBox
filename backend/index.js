@@ -1,184 +1,79 @@
-import { Server } from "socket.io";
+/**
+ * Entry point for the JokeBox Express + Socket.IO backend server.
+ * Initializes environment config, security/CORS middleware, REST routes,
+ * Socket.IO presence, PostgreSQL schema, and graceful error handling.
+ */
 import http from "http";
-import dotenv from "dotenv";
-dotenv.config();
-
 import express from "express";
-import pool from "./config/db.js";
 import cors from "cors";
-import rateLimit from "express-rate-limit";
+
+import { env } from "./config/env.js";
+import pool, { initDb } from "./config/db.js";
+import { apiLimiter } from "./middleware/rateLimiter.js";
+import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
+import { initSocket, getOnlineVisitorCount } from "./sockets/socketHandler.js";
 
 import authRoutes from "./routes/authRoutes.js";
 import jokeRoutes from "./routes/jokeRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 
 const app = express();
-
-
-// Create HTTP server for socket
 const server = http.createServer(app);
 
-// Socket.IO setup
-const io = new Server(server, {
-  cors: {
-    origin: [
-      "http://localhost:5173",
-      /\.vercel\.app$/,
-    ],
-    methods: ["GET", "POST"],
-  },
-});
-
-// store io globally
+// Attach Socket.IO server and make it accessible to controllers via `req.app.get("io")`
+const io = initSocket(server);
 app.set("io", io);
 
-// track unique users with connection count
-const onlineUsers = new Map();      // logged-in users
-const visitors = new Map();         // all browsers
-
-io.on("connection", (socket) => {
-
-  socket.on("registerVisitor", (visitorId) => {
-  if (!visitorId) return;
-
-  socket.visitorId = visitorId;
-
-  const count = visitors.get(visitorId) || 0;
-  visitors.set(visitorId, count + 1);
-
-  io.emit("onlineUsers", visitors.size);
-});
-
-  // INIT USER (online + notifications)
-  socket.on("initUser", (userId) => {
-    if (!userId) return; // safety check
-
-    socket.userId = userId;
-
-    // multi-tab safe count
-    const count = onlineUsers.get(userId) || 0;
-    onlineUsers.set(userId, count + 1);
-
-    // join personal notification room
-    socket.join(`user_${userId}`);
-
-    console.log(`User ${userId} connected (${count + 1})`);
-
-    // io.emit("onlineUsers", onlineUsers.size);
-  });
-
-  // JOIN JOKE ROOM
-  socket.on("joinJokeRoom", (jokeId) => {
-    if (!jokeId) return;
-
-    socket.join(`joke_${jokeId}`);
-  });
-
-  socket.on("leaveJokeRoom", (jokeId) => {
-  socket.leave(`joke_${jokeId}`);
-});
-
-
-  socket.on("logout", () => {
-  if (!socket.userId) return;
-
-  const count = onlineUsers.get(socket.userId) || 0;
-
-  if (count <= 1) {
-    onlineUsers.delete(socket.userId);
-  } else {
-    onlineUsers.set(socket.userId, count - 1);
-  }
-
-  socket.userId = null;
-});
-
-  // DISCONNECT
-  socket.on("disconnect", () => {
-  // Remove visitor
-  if (socket.visitorId) {
-    const count = visitors.get(socket.visitorId) || 0;
-
-    if (count <= 1) {
-      visitors.delete(socket.visitorId);
-    } else {
-      visitors.set(socket.visitorId, count - 1);
-    }
-  }
-
-  // Remove logged-in user
-  if (socket.userId) {
-    const count = onlineUsers.get(socket.userId) || 0;
-
-    if (count <= 1) {
-      onlineUsers.delete(socket.userId);
-    } else {
-      onlineUsers.set(socket.userId, count - 1);
-    }
-  }
-
-  io.emit("onlineUsers", visitors.size);
-});
-});
-
-// BETTER TO COUNT DYNAMICALLY AS WHEN SERVER RESTARTS,THE COUNT RESETS
-
-// io.on("connection", (socket) => {
-
-//   const users = io.engine.clientsCount;
-
-//   io.emit("onlineUsers", users);
-
-//   socket.on("disconnect", () => {
-//     io.emit("onlineUsers", io.engine.clientsCount);
-//   });
-
-// });
-
-
-// CORS
+// Core middleware
 app.use(
   cors({
-    origin: [
-      "http://localhost:5173",
-      /\.vercel\.app$/
-    ],
+    origin: env.allowedOrigins,
     credentials: true,
   })
 );
-// JSON Middleware
-app.use(express.json());
+app.use(express.json({ limit: "1mb" }));
 
-// Rate Limiter
-const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 100,
-  message: "Too many requests, please try again later.",
+// Health check (excluded from rate limiting)
+app.get("/", (_req, res) => {
+  res.json({ status: "ok", service: "JokeBox API" });
 });
 
-app.use(apiLimiter);
+app.get("/api/health", async (_req, res) => {
+  try {
+    await pool.query("SELECT 1");
+    res.json({ status: "ok", database: "connected", onlineUsers: getOnlineVisitorCount() });
+  } catch {
+    res.status(503).json({ status: "degraded", database: "disconnected" });
+  }
+});
 
-// Routes
+// Rate-limited API routes
+app.use("/api", apiLimiter);
+app.get("/api/online-users", (_req, res) => {
+  res.json({ count: getOnlineVisitorCount() });
+});
 app.use("/api/auth", authRoutes);
 app.use("/api/jokes", jokeRoutes);
 app.use("/api/notifications", notificationRoutes);
 
-// Health Check
-app.get("/", (req, res) => {
-  res.send("API Running...");
-});
+// 404 & centralized error handling
+app.use(notFound);
+app.use(errorHandler);
 
-const PORT = process.env.PORT || 5000;
+// Start server after verifying DB connectivity and schema
+const startServer = async () => {
+  try {
+    await pool.query("SELECT NOW()");
+    await initDb();
+    console.log("Database connected and schema verified");
 
-// Start server after DB connection
-pool.query("SELECT NOW()")
-  .then(() => {
-    console.log("Database connected");
-
-    server.listen(PORT, () => {
-      console.log(`Server running on port ${PORT}`);
+    server.listen(env.port, () => {
+      console.log(`JokeBox API running on port ${env.port} (${env.nodeEnv})`);
     });
-  })
-  .catch((err) => {
-    console.error("DB ERROR:", err);
-  });
+  } catch (err) {
+    console.error("Failed to start server:", err.message);
+    process.exit(1);
+  }
+};
+
+startServer();
