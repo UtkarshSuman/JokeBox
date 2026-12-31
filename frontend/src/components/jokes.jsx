@@ -407,16 +407,17 @@ export default function Jokes() {
           </button>
         </div>
 
-        <div className="input-group">
-          <input
+        <div className="input-group input-group-multiline">
+          <textarea
+            className="joke-textarea"
+            rows={3}
             placeholder={
-              isAuthenticated ? "Write a new joke..." : "Log in to share your own joke..."
+              isAuthenticated
+                ? "Write a new joke... (Enter adds a new line)"
+                : "Log in to share your own joke..."
             }
             value={newJoke}
             onChange={(e) => setNewJoke(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") handleAddJoke();
-            }}
             maxLength={1000}
           />
           <button type="button" onClick={handleAddJoke}>
@@ -439,14 +440,15 @@ export default function Jokes() {
               <li key={j.id} className="joke-card">
                 {editingId === j.id ? (
                   <>
-                    <input
-                      type="text"
+                    <textarea
+                      className="joke-textarea"
+                      rows={3}
                       value={editText}
                       onChange={(e) => setEditText(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter") handleUpdate(j.id);
                         if (e.key === "Escape") setEditingId(null);
                       }}
+                      maxLength={1000}
                       autoFocus
                     />
                     <button type="button" onClick={() => handleUpdate(j.id)}>
