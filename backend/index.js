@@ -1,14 +1,20 @@
 /**
  * Entry point for the JokeBox Express + Socket.IO backend server.
- * Initializes environment config, security/CORS middleware, REST routes,
- * Socket.IO presence, PostgreSQL schema, and graceful error handling.
+ * Starts gracefully even when PostgreSQL/Supabase is paused by falling back
+ * to the persistent JSON cache store, and automatically reconnects in the background.
  */
 import http from "http";
 import express from "express";
 import cors from "cors";
 
 import { env } from "./config/env.js";
-import pool, { initDb } from "./config/db.js";
+import {
+  isDbAvailable,
+  getLastDbError,
+  tryConnectDb,
+  startDbReconnectMonitor,
+} from "./config/db.js";
+import { fallbackStore } from "./data/store.js";
 import { apiLimiter } from "./middleware/rateLimiter.js";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
 import { initSocket, getOnlineVisitorCount } from "./sockets/socketHandler.js";
@@ -29,22 +35,36 @@ app.use(
   cors({
     origin: env.allowedOrigins,
     credentials: true,
+    exposedHeaders: ["X-Data-Source"],
   })
 );
 app.use(express.json({ limit: "1mb" }));
 
-// Health check (excluded from rate limiting)
-app.get("/", (_req, res) => {
-  res.json({ status: "ok", service: "JokeBox API" });
+// Expose active data source header on all API responses
+app.use("/api", (_req, res, next) => {
+  res.setHeader("X-Data-Source", isDbAvailable() ? "postgres" : "fallback");
+  next();
 });
 
-app.get("/api/health", async (_req, res) => {
-  try {
-    await pool.query("SELECT 1");
-    res.json({ status: "ok", database: "connected", onlineUsers: getOnlineVisitorCount() });
-  } catch {
-    res.status(503).json({ status: "degraded", database: "disconnected" });
-  }
+// Health check (excluded from rate limiting)
+app.get("/", (_req, res) => {
+  res.json({
+    status: "ok",
+    service: "JokeBox API",
+    mode: isDbAvailable() ? "postgres" : "fallback",
+  });
+});
+
+app.get("/api/health", (_req, res) => {
+  const connected = isDbAvailable();
+  res.json({
+    status: "ok",
+    mode: connected ? "postgres" : "fallback",
+    database: connected ? "connected" : "paused_or_unreachable",
+    ...(connected ? {} : { databaseNote: getLastDbError() }),
+    onlineUsers: getOnlineVisitorCount(),
+    fallbackCache: fallbackStore.getStats(),
+  });
 });
 
 // Rate-limited API routes
@@ -60,20 +80,26 @@ app.use("/api/notifications", notificationRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
-// Start server after verifying DB connectivity and schema
+// Start HTTP server even if Supabase/PostgreSQL is paused, then monitor for recovery
 const startServer = async () => {
-  try {
-    await pool.query("SELECT NOW()");
-    await initDb();
-    console.log("Database connected and schema verified");
+  const connected = await tryConnectDb();
 
-    server.listen(env.port, () => {
-      console.log(`JokeBox API running on port ${env.port} (${env.nodeEnv})`);
-    });
-  } catch (err) {
-    console.error("Failed to start server:", err.message);
-    process.exit(1);
+  if (!connected) {
+    console.warn(
+      `Starting in FALLBACK mode (database unreachable: ${getLastDbError()}). ` +
+        "Serving and persisting data via local JSON cache until PostgreSQL recovers."
+    );
   }
+
+  server.listen(env.port, () => {
+    console.log(
+      `JokeBox API running on port ${env.port} (${env.nodeEnv}) [mode=${
+        connected ? "postgres" : "fallback"
+      }]`
+    );
+  });
+
+  startDbReconnectMonitor(60000);
 };
 
 startServer();

@@ -1,10 +1,11 @@
 /**
  * JWT authentication and role-based authorization middleware.
- * `protect` verifies the Bearer token and attaches the user record to `req.user`.
- * `requireAdmin` restricts routes to users with the `admin` role.
+ * `protect` verifies the Bearer token and loads the user from PostgreSQL,
+ * seamlessly falling back to the cached JSON store when the DB is paused.
  */
 import jwt from "jsonwebtoken";
-import pool from "../config/db.js";
+import pool, { isDbAvailable, isDbConnectionError, markDbDown } from "../config/db.js";
+import { fallbackStore } from "../data/store.js";
 import { env } from "../config/env.js";
 
 const protect = async (req, res, next) => {
@@ -15,23 +16,52 @@ const protect = async (req, res, next) => {
     return res.status(401).json({ message: "Authentication required" });
   }
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, env.jwtSecret);
-
-    const result = await pool.query(
-      "SELECT id, name, email, role FROM users WHERE id = $1",
-      [decoded.id]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(401).json({ message: "User account no longer exists" });
-    }
-
-    req.user = result.rows[0];
-    return next();
+    decoded = jwt.verify(token, env.jwtSecret);
   } catch {
     return res.status(401).json({ message: "Invalid or expired token" });
   }
+
+  if (isDbAvailable()) {
+    try {
+      const result = await pool.query(
+        "SELECT id, name, email, role FROM users WHERE id = $1",
+        [decoded.id]
+      );
+
+      if (result.rows.length === 0) {
+        return res.status(401).json({ message: "User account no longer exists" });
+      }
+
+      req.user = result.rows[0];
+      return next();
+    } catch (err) {
+      if (!isDbConnectionError(err)) {
+        return res.status(500).json({ message: "Authentication error" });
+      }
+      markDbDown(err);
+    }
+  }
+
+  // Fallback mode: check local cache or trust verified JWT claims for session continuity
+  const cachedUser = fallbackStore.findUserById(decoded.id);
+  if (cachedUser) {
+    req.user = cachedUser;
+    return next();
+  }
+
+  if (decoded.email && decoded.name) {
+    req.user = {
+      id: Number(decoded.id),
+      name: decoded.name,
+      email: decoded.email,
+      role: decoded.role || "user",
+    };
+    return next();
+  }
+
+  return res.status(401).json({ message: "User session not found in cache; please log in again" });
 };
 
 export const requireAdmin = (req, res, next) => {

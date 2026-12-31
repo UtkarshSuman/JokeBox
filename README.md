@@ -51,6 +51,15 @@ A **full-stack real-time web application** where users can register, sign in, po
 - Multi-tab safe **live online visitors counter** via Socket.IO + REST fallback (`/api/online-users`)
 - Non-blocking email notifications via **Resend API** when someone comments on your joke (gracefully skipped when unconfigured)
 
+### 🛡️ Resilient Fallback Storage & Caching
+Free-tier PostgreSQL hosts (like Supabase) pause after inactivity. JokeBox handles this gracefully with zero downtime:
+- **Persistent JSON fallback store (`backend/data/store.js`):** Automatically seeded with starter jokes and synced from PostgreSQL snapshots (`backend/data/fallback-store.json`) whenever the DB is healthy.
+- **Full read & write continuity:** Users can still browse, paginate, register, sign in, post, edit, delete, like/unlike, and comment in real time via Socket.IO while the database is paused.
+- **One-click Demo Login (fallback only):** When the database is paused, the login modal displays a Cached Mode notice and a passwordless **Try Demo Login** button (`POST /api/auth/demo`), which is automatically disabled (`403`) when PostgreSQL is online.
+- **Automatic recovery:** The server starts cleanly even if PostgreSQL is unreachable, checks connectivity every 60 seconds in the background, and switches back seamlessly when the DB wakes up.
+- **Transparent status signaling:** Every `/api` response sets `X-Data-Source: postgres | fallback`, `/api/health` exposes cache stats, and the frontend displays a **`Cached Mode`** badge in the top navigation bar.
+- **Browser backup cache:** The frontend also caches the latest first page of jokes in `localStorage` as a secondary safety net if the backend itself is temporarily unreachable.
+
 ---
 
 ## 🏗 Architecture
@@ -120,7 +129,7 @@ The backend automatically creates all tables and performance indexes on startup 
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
 | `GET` | `/` | Public | Service status |
-| `GET` | `/api/health` | Public | DB connectivity & online count |
+| `GET` | `/api/health` | Public | DB connectivity, mode (`postgres` / `fallback`), cache stats & online count |
 | `GET` | `/api/online-users` | Public | Current unique online visitors |
 
 ### Authentication (`/api/auth`)
@@ -128,6 +137,7 @@ The backend automatically creates all tables and performance indexes on startup 
 |--------|----------|------|-------------|
 | `POST` | `/api/auth/register` | Public | Register a new `user` account |
 | `POST` | `/api/auth/login` | Public | Authenticate & receive JWT |
+| `POST` | `/api/auth/demo` | Public (fallback only) | One-click `Demo Guest` JWT login (returns `403` when DB is online) |
 | `GET` | `/api/auth/me` | JWT | Fetch authenticated user profile |
 
 ### Jokes & Comments (`/api/jokes`)
@@ -178,13 +188,15 @@ The backend automatically creates all tables and performance indexes on startup 
 jokesAPI/
 ├── backend/
 │   ├── config/
-│   │   ├── db.js                     # PostgreSQL pool & schema auto-initializer
+│   │   ├── db.js                     # PostgreSQL pool, schema auto-initializer & reconnect monitor
 │   │   └── env.js                    # Centralized environment config
 │   ├── controllers/
 │   │   ├── authController.js         # Register, login, profile logic
 │   │   ├── commentController.js      # Comment CRUD & async notifications/emails
 │   │   ├── jokeController.js         # Joke CRUD, cursor feed, trending, likes
 │   │   └── notificationController.js # Notification inbox operations
+│   ├── data/
+│   │   └── store.js                  # Persistent JSON fallback store & read-through cache
 │   ├── middleware/
 │   │   ├── authMiddleware.js         # JWT verification & admin guard
 │   │   ├── errorMiddleware.js        # 404 & centralized error handler

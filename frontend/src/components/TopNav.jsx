@@ -13,6 +13,8 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification,
+  getDataSource,
+  subscribeDataSource,
 } from "../services/api";
 import "./CommentSection.css";
 
@@ -23,7 +25,10 @@ export default function TopNav() {
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [dataSource, setDataSource] = useState(getDataSource);
   const dropdownRef = useRef(null);
+
+  useEffect(() => subscribeDataSource(setDataSource), []);
 
   // Live online visitors count (initial REST fetch + Socket.IO stream)
   useEffect(() => {
@@ -163,6 +168,15 @@ export default function TopNav() {
       </Link>
 
       <div className="nav-right">
+        {dataSource === "fallback" && (
+          <div
+            className="fallback-badge"
+            title="Primary database is paused — serving cached data with live local persistence"
+          >
+            Cached Mode
+          </div>
+        )}
+
         <div className="online-badge" title="Active visitors right now">
           ● {onlineUsers} Online
         </div>

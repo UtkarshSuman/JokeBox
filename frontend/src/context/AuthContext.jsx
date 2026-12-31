@@ -7,6 +7,7 @@ import socket from "../socket";
 import {
   clearStoredSession,
   loginUser,
+  loginDemoUser,
   registerUnauthorizedHandler,
 } from "../services/api";
 
@@ -45,8 +46,7 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
-  const login = useCallback(async (email, password) => {
-    const data = await loginUser(email, password);
+  const applySession = useCallback((data) => {
     const nextUser = {
       id: Number(data.id),
       name: data.name,
@@ -69,11 +69,25 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
+  const login = useCallback(
+    async (email, password) => {
+      const data = await loginUser(email, password);
+      return applySession(data);
+    },
+    [applySession]
+  );
+
+  const demoLogin = useCallback(async () => {
+    const data = await loginDemoUser();
+    return applySession(data);
+  }, [applySession]);
+
   const value = {
     user,
     isAuthenticated: Boolean(user),
     isAdmin: user?.role === "admin",
     login,
+    demoLogin,
     logout,
   };
 

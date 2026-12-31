@@ -2,10 +2,14 @@
  * Authentication modal/page supporting user login, registration, and guest browsing.
  * Public registration always creates standard `user` accounts (enforced by the backend).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./AuthModal.css";
-import { registerUser } from "../services/api";
+import api, {
+  registerUser,
+  getDataSource,
+  subscribeDataSource,
+} from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
 export default function AuthModal({ onClose }) {
@@ -16,9 +20,31 @@ export default function AuthModal({ onClose }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [dataSource, setDataSource] = useState(getDataSource);
 
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, demoLogin } = useAuth();
+
+  // Keep dataSource synced even if user lands directly on /login
+  useEffect(() => {
+    const unsubscribe = subscribeDataSource(setDataSource);
+    api.get("/api/health").catch(() => {});
+    return unsubscribe;
+  }, []);
+
+  const handleDemoLogin = async () => {
+    setError("");
+    setSuccess("");
+    setSubmitting(true);
+    try {
+      await demoLogin();
+      navigate("/", { replace: true });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const closeModal = () => {
     if (onClose) {
@@ -151,6 +177,16 @@ export default function AuthModal({ onClose }) {
             {isLogin ? "Sign in to your account" : "Create your JokeBox account"}
           </p>
 
+          {dataSource === "fallback" && (
+            <div className="fallback-notice">
+              <span>
+                <strong>Cached Mode:</strong> Primary database is paused. Existing
+                accounts can&apos;t be verified right now — register a new account or
+                use Demo Login.
+              </span>
+            </div>
+          )}
+
           <form onSubmit={handleSubmit}>
             {!isLogin && (
               <input
@@ -200,6 +236,17 @@ export default function AuthModal({ onClose }) {
           </p>
 
           <div className="auth-divider">or</div>
+
+          {dataSource === "fallback" && (
+            <button
+              type="button"
+              className="demo-btn"
+              onClick={handleDemoLogin}
+              disabled={submitting}
+            >
+              Try Demo Login (No Password)
+            </button>
+          )}
 
           <button className="guest-btn" onClick={() => navigate("/")}>
             Continue as Guest

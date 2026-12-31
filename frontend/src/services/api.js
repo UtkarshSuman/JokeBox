@@ -20,6 +20,45 @@ export const registerUnauthorizedHandler = (handler) => {
   onUnauthorized = handler;
 };
 
+// Track backend data source (`postgres` | `fallback`) via X-Data-Source header
+let currentDataSource = "postgres";
+const dataSourceListeners = new Set();
+
+export const getDataSource = () => currentDataSource;
+export const subscribeDataSource = (listener) => {
+  dataSourceListeners.add(listener);
+  return () => dataSourceListeners.delete(listener);
+};
+
+const updateDataSource = (source) => {
+  if (!source || source === currentDataSource) return;
+  currentDataSource = source;
+  dataSourceListeners.forEach((fn) => fn(source));
+};
+
+const JOKES_CACHE_KEY = "jokebox_cached_jokes";
+
+const saveCachedJokes = (jokes) => {
+  try {
+    if (Array.isArray(jokes) && jokes.length > 0) {
+      localStorage.setItem(JOKES_CACHE_KEY, JSON.stringify(jokes.slice(0, 30)));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const loadCachedJokes = () => {
+  try {
+    const raw = localStorage.getItem(JOKES_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem("token");
@@ -32,7 +71,11 @@ api.interceptors.request.use(
 );
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const source = response.headers?.["x-data-source"];
+    if (source) updateDataSource(source);
+    return response;
+  },
   (error) => {
     const isAuthRoute = error.config?.url?.includes("/api/auth");
 
@@ -98,6 +141,18 @@ export const loginUser = async (email, password) => {
   return data;
 };
 
+export const loginDemoUser = async () => {
+  const { data } = await api.post("/api/auth/demo");
+
+  localStorage.setItem("token", data.token);
+  localStorage.setItem("username", data.email);
+  localStorage.setItem("name", data.name);
+  localStorage.setItem("role", data.role);
+  localStorage.setItem("userId", String(data.id));
+
+  return data;
+};
+
 export const registerUser = async (userData) => {
   const { data } = await api.post("/api/auth/register", userData);
   return data;
@@ -117,13 +172,30 @@ export const getAllJokes = async (cursor = null, limit = 10) => {
     params.set("cursorId", String(cursor.id));
   }
 
-  const { data } = await api.get(`/api/jokes?${params.toString()}`);
+  try {
+    const { data } = await api.get(`/api/jokes?${params.toString()}`);
+    const jokes = Array.isArray(data.jokes) ? data.jokes.map(normalizeJoke) : [];
 
-  return {
-    jokes: Array.isArray(data.jokes) ? data.jokes.map(normalizeJoke) : [],
-    hasMore: Boolean(data.hasMore),
-    nextCursor: data.nextCursor ?? null,
-  };
+    // Keep a browser-level backup cache of the first page
+    if (!cursor && jokes.length > 0) {
+      saveCachedJokes(jokes);
+    }
+
+    return {
+      jokes,
+      hasMore: Boolean(data.hasMore),
+      nextCursor: data.nextCursor ?? null,
+    };
+  } catch (err) {
+    if (!cursor) {
+      const cached = loadCachedJokes();
+      if (cached) {
+        updateDataSource("fallback");
+        return { jokes: cached, hasMore: false, nextCursor: null };
+      }
+    }
+    throw err;
+  }
 };
 
 export const getTrendingJokes = async () => {

@@ -287,6 +287,42 @@
   padding: 8px 12px;
   margin: 0;
 }
+
+.fallback-notice {
+  font-size: 0.77rem;
+  line-height: 1.45;
+  color: #9a4f16;
+  background: #fdf0e3;
+  border: 1px solid rgba(224,122,47,0.32);
+  border-radius: 8px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+}
+
+.demo-btn {
+  margin-top: 8px;
+  width: 100%;
+  font-family: 'DM Sans', sans-serif;
+  font-size: 0.83rem;
+  font-weight: 600;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1.5px solid #e07a2f;
+  background: #fdf0e3;
+  color: #b55e1c;
+  cursor: pointer;
+  transition: all 180ms ease;
+}
+
+.demo-btn:hover:not(:disabled) {
+  background: #e07a2f;
+  color: #fff;
+}
+
+.demo-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
  
 .auth-btn {
   font-family: 'DM Sans', sans-serif;

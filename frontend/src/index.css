@@ -117,6 +117,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.fallback-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--amber-dark);
+  background: var(--amber-light);
+  border: 1px solid rgba(224, 122, 47, 0.35);
+  padding: 4px 10px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+
 .auth-group {
   display: flex;
   gap: 8px;
