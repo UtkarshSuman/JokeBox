@@ -14,7 +14,7 @@ A **full-stack real-time web application** where users can register, sign in, po
 
 ## 🌐 Live Demo
 
-- **Frontend (Vercel):** https://jokesapp26.vercel.app
+- **Frontend (Vercel):** https://jokesbox.vercel.app
 - **Backend API (Render):** https://jokesapi-24iv.onrender.com
 
 ---
