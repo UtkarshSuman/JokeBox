@@ -16,6 +16,7 @@ import {
   getDataSource,
   subscribeDataSource,
 } from "../services/api";
+import { getInitials, getAvatarColor } from "../utils/formatters";
 import "./CommentSection.css";
 
 export default function TopNav() {
@@ -161,91 +162,104 @@ export default function TopNav() {
   };
 
   return (
-    <nav className="top-nav">
-      <Link to="/" className="brand" style={{ textDecoration: "none" }}>
-        <span className="brand-dot" />
-        JokeBox
-      </Link>
+    <header className="top-nav-wrap">
+      <nav className="top-nav">
+        <Link to="/" className="brand" style={{ textDecoration: "none" }}>
+          <span className="brand-mark" aria-hidden="true">
+            <span className="brand-dot" />
+          </span>
+          <span className="brand-text">
+            <span className="brand-title">JokeBox</span>
+            <span className="brand-tagline">live comedy room</span>
+          </span>
+        </Link>
 
-      <div className="nav-right">
-        {dataSource === "fallback" && (
-          <div
-            className="fallback-badge"
-            title="Primary database is paused — serving cached data with live local persistence"
-          >
-            Cached Mode
-          </div>
-        )}
-
-        <div className="online-badge" title="Active visitors right now">
-          <span className="live-dot" aria-hidden="true" />
-          {onlineUsers} Online
-        </div>
-
-        <div className="auth-group">
-          {isAuthenticated ? (
-            <>
-              <Link to="/dashboard" className="user-pill" title="View profile">
-                {user?.name}
-                {user?.role === "admin" && <span className="admin-tag">Admin</span>}
-              </Link>
-
-              <div className="notification-wrapper" ref={dropdownRef}>
-                <button
-                  type="button"
-                  className="bell-btn"
-                  onClick={handleBellClick}
-                  aria-label="Notifications"
-                >
-                  🔔
-                  {unreadCount > 0 && <span className="badge">{unreadCount}</span>}
-                </button>
-
-                {open && (
-                  <div className="notification-dropdown">
-                    <div className="notification-header">Notifications</div>
-                    {notifications.length === 0 ? (
-                      <p className="notification-empty">You&apos;re all caught up!</p>
-                    ) : (
-                      notifications.map((n, idx) => (
-                        <div
-                          key={n.id ?? idx}
-                          className={`notification-item ${n.is_read ? "is-read" : ""}`}
-                          onClick={() => handleNotificationClick(n)}
-                        >
-                          <span className="notification-msg">{n.message}</span>
-                          {n.id && (
-                            <button
-                              type="button"
-                              className="notification-delete"
-                              onClick={(e) => handleDelete(e, n.id)}
-                              aria-label="Delete notification"
-                            >
-                              ×
-                            </button>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <button type="button" className="btn-auth btn-logout" onClick={handleLogout}>
-                Logout
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              className="btn-auth btn-logout"
-              onClick={() => navigate("/login")}
+        <div className="nav-right">
+          {dataSource === "fallback" && (
+            <div
+              className="fallback-badge"
+              title="Primary database is paused — serving cached data with live local persistence"
             >
-              Login
-            </button>
+              Cached Mode
+            </div>
           )}
+
+          <div className="online-badge" title="Active visitors right now">
+            <span className="live-dot" aria-hidden="true" />
+            {onlineUsers} Online
+          </div>
+
+          <div className="auth-group">
+            {isAuthenticated ? (
+              <>
+                <Link to="/dashboard" className="user-pill" title="View profile">
+                  <span
+                    className="avatar avatar-nav"
+                    style={{ background: getAvatarColor(user?.name) }}
+                  >
+                    {getInitials(user?.name)}
+                  </span>
+                  <span className="user-pill-name">{user?.name}</span>
+                  {user?.role === "admin" && <span className="admin-tag">Admin</span>}
+                </Link>
+
+                <div className="notification-wrapper" ref={dropdownRef}>
+                  <button
+                    type="button"
+                    className="bell-btn"
+                    onClick={handleBellClick}
+                    aria-label="Notifications"
+                  >
+                    🔔
+                    {unreadCount > 0 && <span className="badge">{unreadCount}</span>}
+                  </button>
+
+                  {open && (
+                    <div className="notification-dropdown">
+                      <div className="notification-header">Notifications</div>
+                      {notifications.length === 0 ? (
+                        <p className="notification-empty">You&apos;re all caught up!</p>
+                      ) : (
+                        notifications.map((n, idx) => (
+                          <div
+                            key={n.id ?? idx}
+                            className={`notification-item ${n.is_read ? "is-read" : ""}`}
+                            onClick={() => handleNotificationClick(n)}
+                          >
+                            <span className="notification-msg">{n.message}</span>
+                            {n.id && (
+                              <button
+                                type="button"
+                                className="notification-delete"
+                                onClick={(e) => handleDelete(e, n.id)}
+                                aria-label="Delete notification"
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <button type="button" className="btn-auth btn-logout" onClick={handleLogout}>
+                  Logout
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="btn-auth btn-logout"
+                onClick={() => navigate("/login")}
+              >
+                Login
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-    </nav>
+      </nav>
+    </header>
   );
 }
