@@ -1,129 +1,364 @@
+/*
+ * Styles for the live chat-bubble comment threads, animated sticker picker,
+ * sticker bubbles, and top-nav notification dropdown.
+ */
+
 .comment-box {
   margin-top: 14px;
   padding-top: 14px;
   border-top: 1px dashed var(--border-strong);
-  animation: slideDown 0.22s ease-out;
+  animation: slideDown 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
- 
+
 @keyframes slideDown {
-  from { opacity: 0; transform: translateY(-6px); }
-  to   { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
- 
+
+.comment-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
 .comment-title {
-  font-family: 'DM Sans', sans-serif;
-  font-size: 0.78rem;
+  font-family: "DM Sans", sans-serif;
+  font-size: 0.74rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--ink-faint);
-  margin-bottom: 10px;
+  color: var(--ink-muted);
 }
- 
+
+.comment-sticker-hint {
+  font-size: 0.7rem;
+  color: var(--amber-dark);
+  background: var(--amber-light);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 500;
+}
+
+/* ─── Chat-Bubble Thread ─── */
 .comment-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 12px;
-  max-height: 220px;
+  max-height: 270px;
   overflow-y: auto;
+  padding: 4px 2px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
- 
+
 .comment-list .loading,
 .comment-list .empty {
   font-size: 0.84rem;
   color: var(--ink-faint);
   text-align: center;
-  padding: 10px 0;
+  padding: 14px 0;
 }
- 
-.comment-item {
-  background: var(--cream);
-  border-radius: var(--radius-sm);
-  padding: 8px 11px;
+
+.comment-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  animation: bubbleIn 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.comment-row.is-mine {
+  justify-content: flex-end;
+}
+
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.comment-bubble {
+  max-width: 82%;
+  border-radius: 16px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
+  box-shadow: 0 1px 2px rgba(26, 22, 18, 0.04);
 }
- 
+
+.bubble-other {
+  background: var(--cream);
+  border-bottom-left-radius: 4px;
+}
+
+.bubble-mine {
+  background: var(--amber-light);
+  border-color: rgba(224, 122, 47, 0.24);
+  border-bottom-right-radius: 4px;
+}
+
+.comment-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+
 .comment-user {
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 600;
   color: var(--amber-dark);
-  margin-bottom: 2px;
-  letter-spacing: 0.01em;
 }
- 
+
+.comment-time {
+  font-size: 0.67rem;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
 .comment-text {
   font-size: 0.88rem;
   color: var(--ink);
-  line-height: 1.5;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
- 
-/* ─── Comment Input ─── */
+
+/* ─── Animated Sticker Bubbles ─── */
+.is-sticker-bubble {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 2px 4px;
+}
+
+.sticker-display {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid var(--border);
+  box-shadow: 0 4px 12px rgba(26, 22, 18, 0.06);
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.sticker-display:hover {
+  transform: scale(1.1) rotate(-3deg);
+}
+
+.sticker-big-emoji {
+  font-size: 2.6rem;
+  line-height: 1.1;
+  display: inline-block;
+  animation: stickerPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.sticker-caption {
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  letter-spacing: 0.02em;
+}
+
+@keyframes stickerPop {
+  0% {
+    transform: scale(0.4) rotate(-14deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.15) rotate(6deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0);
+    opacity: 1;
+  }
+}
+
+/* ─── Comment Composer & Sticker Picker ─── */
+.comment-composer-wrap {
+  position: relative;
+}
+
 .comment-input-box {
   display: flex;
   gap: 7px;
   align-items: center;
 }
- 
+
+.sticker-trigger-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: #fff;
+  font-size: 1.15rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all var(--transition);
+}
+
+.sticker-trigger-btn:hover,
+.sticker-trigger-btn.is-open {
+  background: var(--amber-light);
+  border-color: var(--amber);
+  transform: scale(1.06);
+}
+
 .comment-input-box input {
   flex: 1;
-  font-family: 'DM Sans', sans-serif;
-  font-size: 0.86rem;
-  padding: 8px 12px;
+  min-width: 0;
+  font-family: "DM Sans", sans-serif;
+  font-size: 0.87rem;
+  padding: 9px 14px;
   border: 1px solid var(--border-strong);
-  border-radius: 20px;
+  border-radius: 999px;
   background: var(--cream);
   color: var(--ink);
   outline: none;
-  transition: border-color var(--transition), box-shadow var(--transition);
+  transition: border-color var(--transition), box-shadow var(--transition), background var(--transition);
 }
- 
+
 .comment-input-box input::placeholder {
   color: var(--ink-faint);
 }
- 
+
 .comment-input-box input:focus {
   border-color: var(--amber);
-  box-shadow: 0 0 0 3px rgba(224,122,47,0.1);
+  box-shadow: 0 0 0 3px rgba(224, 122, 47, 0.12);
   background: #fff;
 }
- 
-.comment-input-box button {
-  font-family: 'DM Sans', sans-serif;
+
+.comment-send-btn {
+  font-family: "DM Sans", sans-serif;
   font-size: 0.8rem;
   font-weight: 600;
-  padding: 7px 16px;
-  border-radius: 20px;
+  padding: 9px 16px;
+  border-radius: 999px;
   border: none;
   background: var(--amber);
   color: #fff;
   cursor: pointer;
   transition: all var(--transition);
   white-space: nowrap;
-  letter-spacing: 0.01em;
+  flex-shrink: 0;
 }
- 
-.comment-input-box button:hover:not(:disabled) {
+
+.comment-send-btn:hover:not(:disabled) {
   background: var(--amber-dark);
+  transform: translateY(-1px);
 }
- 
-.comment-input-box button:disabled {
-  opacity: 0.5;
+
+.comment-send-btn:disabled {
+  opacity: 0.45;
   cursor: not-allowed;
 }
- 
-/* NOTIFICATION */
+
+/* ─── Sticker Popover ─── */
+.sticker-popover {
+  position: absolute;
+  bottom: 46px;
+  left: 0;
+  width: min(310px, calc(100vw - 48px));
+  background: #fff;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  box-shadow: 0 14px 36px rgba(26, 22, 18, 0.18);
+  padding: 10px;
+  z-index: 150;
+  animation: stickerMenuIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes stickerMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.sticker-popover-header {
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  padding: 2px 4px 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.sticker-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--cream);
+  cursor: pointer;
+  transition: all 160ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.sticker-option:hover:not(:disabled) {
+  background: var(--amber-light);
+  border-color: rgba(224, 122, 47, 0.35);
+  transform: translateY(-2px) scale(1.06);
+}
+
+.sticker-option-emoji {
+  font-size: 1.55rem;
+  line-height: 1.1;
+}
+
+.sticker-option-label {
+  font-size: 0.58rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* ─── Notifications ─── */
 .notification-wrapper {
   position: relative;
 }
 
 .bell-btn {
-  background: transparent;
+  background: #fff;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  font-size: 16px;
+  border-radius: 50%;
+  font-size: 15px;
   cursor: pointer;
   position: relative;
   width: 34px;
@@ -131,21 +366,22 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--transition);
+  transition: background var(--transition), transform var(--transition);
 }
 
 .bell-btn:hover {
   background: var(--cream-dark);
+  transform: scale(1.05);
 }
 
 .badge {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  top: -5px;
+  right: -5px;
   background: var(--red-soft);
   color: #fff;
   font-size: 10px;
-  font-weight: 600;
+  font-weight: 700;
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
@@ -153,24 +389,26 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-shadow: 0 2px 6px rgba(224, 82, 82, 0.35);
 }
 
 .notification-dropdown {
   position: absolute;
   top: 42px;
   right: 0;
-  width: 290px;
+  width: min(300px, calc(100vw - 24px));
   background: #fff;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: 0 12px 32px rgba(26, 22, 18, 0.16);
+  box-shadow: 0 14px 36px rgba(26, 22, 18, 0.16);
   max-height: 320px;
   overflow-y: auto;
   z-index: 200;
+  animation: slideDown 0.18s ease-out;
 }
 
 .notification-header {
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -209,7 +447,7 @@
 }
 
 .notification-item.is-read {
-  opacity: 0.65;
+  opacity: 0.6;
 }
 
 .notification-msg {
@@ -251,4 +489,13 @@
 
 .comment-login-hint a:hover {
   text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+  .sticker-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .comment-bubble {
+    max-width: 90%;
+  }
 }

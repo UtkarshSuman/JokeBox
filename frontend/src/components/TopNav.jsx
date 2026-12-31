@@ -178,7 +178,8 @@ export default function TopNav() {
         )}
 
         <div className="online-badge" title="Active visitors right now">
-          ● {onlineUsers} Online
+          <span className="live-dot" aria-hidden="true" />
+          {onlineUsers} Online
         </div>
 
         <div className="auth-group">
