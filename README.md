@@ -81,24 +81,29 @@ PostgreSQL Database (Auto-initialized Schema + Indexes)
 
 ## 🖼 Screenshots
 
-### 🏠 Home & Feed
+### 🔔 Real-Time Notifications & Feed
 <p align="center">
-  <img src="screenshots/jokeall.png" width="60%" />
+  <img src="screenshots/jokenotification.png" width="75%" alt="JokeBox real-time notifications and feed" />
 </p>
 
-### ❤️ Like System
+### 💬 Live Chat & Sticker Reactions
 <p align="center">
-  <img src="screenshots/jokelike.png" width="60%" />
+  <img src="screenshots/jokechat.png" width="75%" alt="JokeBox live chat threads and animated stickers" />
+</p>
+
+### ➕ Post a Joke
+<p align="center">
+  <img src="screenshots/jokepost.png" width="75%" alt="Posting a new joke on JokeBox" />
+</p>
+
+### ❤️ Like & Reactions
+<p align="center">
+  <img src="screenshots/jokelike.png" width="75%" alt="Liking and reacting to jokes" />
 </p>
 
 ### ✏️ Edit Joke
 <p align="center">
-  <img src="screenshots/jokeedit.png" width="60%" />
-</p>
-
-### ➕ Add Joke
-<p align="center">
-  <img src="screenshots/jokeadd.png" width="60%" />
+  <img src="screenshots/jokeedit.png" width="75%" alt="Editing a joke on JokeBox" />
 </p>
 
 ---
